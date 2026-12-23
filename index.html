@@ -1722,14 +1722,12 @@
           </button>
         </div>
 
-<div class="overflow-x-auto">
+        <div class="overflow-x-auto">
           <table class="w-full text-left text-xs sm:text-sm">
             <thead>
               <tr class="bg-slate-950/80 text-slate-400 border-b border-slate-800">
-                <th class="py-3 px-3 text-center">ລຳດັບ</th>
                 <th class="py-3 px-3">ໄອດີ (Key)</th>
                 <th class="py-3 px-3">ຊື່ຜູ້ໃຊ້</th>
-                <th class="py-3 px-3 text-center">ສະຖານະ</th>
                 <th class="py-3 px-3">ລະຫັດຜ່ານ</th>
                 <th class="py-3 px-3 text-center">ຫຼຽນ</th>
                 <th class="py-3 px-3 text-center">ແຄນ ID</th>
@@ -1988,7 +1986,7 @@
   <!-- FIREBASE & APP SCRIPT -->
   <script type="module">
     import { initializeApp } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-app.js";
-    import { getDatabase, ref, set, get, update, onValue, off, runTransaction, onDisconnect } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-database.js";
+    import { getDatabase, ref, set, get, update, onValue, off, runTransaction } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-database.js";
 
     const firebaseConfig = {
       apiKey: "AIzaSyA2bYEBYCVl7_5M6bvSS_4kEAgBKPjGsW8",
@@ -3521,7 +3519,6 @@ function updateStartButton() {
                 await this.loadUserData();
                 this.startGlobalCooldownWatcher();
                 this.updateHeaderBadge();
-this.setUserPresence(currentUser.key);
                 this.showSubjects();
                 return;
               }
@@ -3652,8 +3649,7 @@ const passEncoded = encodePasswordForAdmin(password); // เพิ่มบร�
             lastLoginAt: Date.now(),
             createdAt: Date.now()
           });
-let presenceHeartbeatTimer = null;
-this.setUserPresence(userKey);
+
           isAdminLoggedIn = false;
           currentUser = { key: userKey, username: usernameRaw, userId: userIdRaw, isGuest: false };
           userLevels = defaultLevels;
@@ -3674,7 +3670,6 @@ this.setUserPresence(userKey);
 
           this.startGlobalCooldownWatcher();
           this.updateHeaderBadge();
-this.setUserPresence(currentUser.key);
           this.showSubjects();
           showToast("ລົງທະບຽນສຳເລັດ!", "success");
         } catch (err) {
@@ -3684,45 +3679,6 @@ this.setUserPresence(currentUser.key);
           btn.disabled = false;
         }
       },
-
-
-setUserPresence(userKey) {
-  if (!userKey || userKey === 'admin' || userKey.startsWith('guest_')) return;
-  const userStatusRef = ref(db, `users/${userKey}`);
-
-  const beat = () => {
-    update(userStatusRef, {
-      isOnline: true,
-      lastSeenAt: Date.now()
-    }).catch(() => {});
-  };
-
-  beat();
-
-  try {
-    onDisconnect(userStatusRef).update({
-      isOnline: false,
-      lastSeenAt: Date.now()
-    });
-  } catch (e) {}
-
-  if (presenceHeartbeatTimer) clearInterval(presenceHeartbeatTimer);
-  presenceHeartbeatTimer = setInterval(beat, 25000);
-},
-
-async setUserOffline(userKey) {
-  if (presenceHeartbeatTimer) {
-    clearInterval(presenceHeartbeatTimer);
-    presenceHeartbeatTimer = null;
-  }
-  if (!userKey || userKey === 'admin' || userKey.startsWith('guest_')) return;
-  try {
-    await update(ref(db, `users/${userKey}`), {
-      isOnline: false,
-      lastSeenAt: Date.now()
-    });
-  } catch (e) {}
-},
 
       async handleLogin() {
         const identifierRaw = document.getElementById('login-username').value.trim();
@@ -3821,7 +3777,6 @@ async setUserOffline(userKey) {
           await this.loadUserData();
           this.startGlobalCooldownWatcher();
           this.updateHeaderBadge();
-this.setUserPresence(currentUser.key);
           this.showSubjects();
           showToast(`ຍິນດີຕ້ອນຮັບ ${currentUser.username}`, "success");
         } catch (err) {
@@ -3851,7 +3806,6 @@ this.setUserPresence(currentUser.key);
         cooldownUntilTimestamp = 0;
         this.startGlobalCooldownWatcher();
         this.updateHeaderBadge();
-this.setUserPresence(currentUser.key);
         this.showSubjects();
       },
 
@@ -6458,23 +6412,14 @@ if (redPlayers.length !== requiredSize ||
         const tbody = document.getElementById('admin-users-tbody');
         if (!tbody) return;
         if (!this.adminUsersCache.length) {
-          tbody.innerHTML = `<tr><td colspan="8" class="py-5 text-center text-slate-400">ບໍ່ມີໄອດີຜູ້ໃຊ້</td></tr>`;
+          tbody.innerHTML = `<tr><td colspan="6" class="py-5 text-center text-slate-400">ບໍ່ມີໄອດີຜູ້ໃຊ້</td></tr>`;
           return;
         }
 
-        tbody.innerHTML = this.adminUsersCache.map(([uKey, uVal], index) => {
+        tbody.innerHTML = this.adminUsersCache.map(([uKey, uVal]) => {
           const safeName = (uVal.username || uKey).replace(/'/g, "\\'");
           const decodedPass = decodePasswordForAdmin(uVal.passwordEncoded);
           const isShown = this.adminPassGuardUnlocked && this.adminRevealedUserKeys.has(uKey);
-          const isOnline = uVal.isOnline === true;
-
-          const statusHtml = isOnline
-            ? `<span class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs font-bold bg-emerald-500/20 text-emerald-300 border border-emerald-500/40">
-                 <span class="w-2 h-2 rounded-full bg-emerald-400 animate-pulse"></span>ອອນລາຍ
-               </span>`
-            : `<span class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs font-bold bg-slate-800 text-slate-400 border border-slate-700">
-                 <span class="w-2 h-2 rounded-full bg-slate-500"></span>ອອຟລາຍ
-               </span>`;
 
           let passCellHtml = '';
           if (!decodedPass) {
@@ -6501,10 +6446,8 @@ if (redPlayers.length !== requiredSize ||
 
           return `
             <tr class="hover:bg-slate-800/40">
-              <td class="py-3 px-3 text-center font-black text-slate-300">${index + 1}</td>
               <td class="py-3 px-3 font-mono text-xs text-indigo-300">${uVal.userId || uKey}</td>
               <td class="py-3 px-3 font-bold text-white">${uVal.username || uKey}</td>
-              <td class="py-3 px-3 text-center">${statusHtml}</td>
               <td class="py-3 px-3">${passCellHtml}</td>
               <td class="py-3 px-3 text-center font-bold text-amber-400">${Number(uVal.coins || 0)}</td>
               <td class="py-3 px-3 text-center text-cyan-300 font-bold">${uVal.clanId || '-'}</td>
@@ -6520,7 +6463,7 @@ if (redPlayers.length !== requiredSize ||
 
       async loadAdminUsers() {
         const tbody = document.getElementById('admin-users-tbody');
-        tbody.innerHTML = `<tr><td colspan="8" class="py-5 text-center text-slate-400">ກຳລັງໂຫຼດ...</td></tr>`;
+        tbody.innerHTML = `<tr><td colspan="6" class="py-5 text-center text-slate-400">ກຳລັງໂຫຼດ...</td></tr>`;
         try {
           const snap = await get(ref(db, 'users'));
           if (!snap.exists()) {
