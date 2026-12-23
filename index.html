@@ -1722,12 +1722,18 @@
           </button>
         </div>
 
+        <div class="flex items-center justify-between gap-3 text-xs sm:text-sm">
+          <span class="text-slate-400">ຈຳນວນໄອດີທັງໝົດ:</span>
+          <strong id="admin-users-count" class="text-emerald-400 font-black">0 ໄອດີ</strong>
+        </div>
         <div class="overflow-x-auto">
           <table class="w-full text-left text-xs sm:text-sm">
             <thead>
               <tr class="bg-slate-950/80 text-slate-400 border-b border-slate-800">
+                <th class="py-3 px-3 text-center">ອັນດັບ</th>
                 <th class="py-3 px-3">ໄອດີ (Key)</th>
                 <th class="py-3 px-3">ຊື່ຜູ້ໃຊ້</th>
+                <th class="py-3 px-3">ສະຖານະ</th>
                 <th class="py-3 px-3">ລະຫັດຜ່ານ</th>
                 <th class="py-3 px-3 text-center">ຫຼຽນ</th>
                 <th class="py-3 px-3 text-center">ແຄນ ID</th>
@@ -1986,7 +1992,7 @@
   <!-- FIREBASE & APP SCRIPT -->
   <script type="module">
     import { initializeApp } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-app.js";
-    import { getDatabase, ref, set, get, update, onValue, off, runTransaction } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-database.js";
+    import { getDatabase, ref, set, get, update, onValue, off, runTransaction, onDisconnect } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-database.js";
 
     const firebaseConfig = {
       apiKey: "AIzaSyA2bYEBYCVl7_5M6bvSS_4kEAgBKPjGsW8",
@@ -3517,6 +3523,7 @@ function updateStartButton() {
                   isGuest: false
                 };
                 await this.loadUserData();
+                this.startUserPresence();
                 this.startGlobalCooldownWatcher();
                 this.updateHeaderBadge();
                 this.showSubjects();
@@ -3668,6 +3675,7 @@ const passEncoded = encodePasswordForAdmin(password); // เพิ่มบร�
           localStorage.setItem('quiz_saved_username', userIdRaw);
           localStorage.setItem('quiz_auto_login_user', JSON.stringify({ key: userKey, username: usernameRaw }));
 
+          this.startUserPresence();
           this.startGlobalCooldownWatcher();
           this.updateHeaderBadge();
           this.showSubjects();
@@ -3775,6 +3783,7 @@ const passEncoded = encodePasswordForAdmin(password); // เพิ่มบร�
           }
 
           await this.loadUserData();
+          this.startUserPresence();
           this.startGlobalCooldownWatcher();
           this.updateHeaderBadge();
           this.showSubjects();
@@ -6300,6 +6309,40 @@ if (redPlayers.length !== requiredSize ||
       adminPassGuardUnlocked: false, // ชั้นที่ 1: ปลดล็อกโหมดดูรหัสผ่าน
       adminRevealedUserKeys: new Set(), // ชั้นที่ 2: รายชื่อผู้ใช้ที่กดเปิดดูรหัสผ่านรายบุคคล
       adminUsersCache: [],
+      adminPresenceCache: {},
+      adminPresenceRef: null,
+
+      // ຕິດຕາມສະຖານະອອນລາຍແບບ Real-time ໂດຍແຍກຂໍ້ມູນອອກຈາກ users
+      startUserPresence() {
+        if (!currentUser || currentUser.isGuest || currentUser.isAdmin) return;
+        const userKey = currentUser.key;
+        const connectedRef = ref(db, '.info/connected');
+        const presenceRef = ref(db, `presence/${userKey}`);
+        onValue(connectedRef, async (snap) => {
+          if (snap.val() !== true) return;
+          try {
+            await onDisconnect(presenceRef).set({
+              state: 'offline',
+              last_changed: Date.now()
+            });
+            await set(presenceRef, {
+              state: 'online',
+              last_changed: Date.now()
+            });
+          } catch (e) {
+            console.warn('Presence update unavailable:', e);
+          }
+        });
+      },
+
+      watchAdminPresence() {
+        if (this.adminPresenceRef) off(this.adminPresenceRef);
+        this.adminPresenceRef = ref(db, 'presence');
+        onValue(this.adminPresenceRef, (snap) => {
+          this.adminPresenceCache = snap.exists() ? snap.val() : {};
+          this.renderAdminUsersTable();
+        }, (err) => console.warn('Admin presence read unavailable:', err));
+      },
 
       syncAdminPasswordGuardUI() {
         const statusEl = document.getElementById('admin-pass-lock-status');
@@ -6411,12 +6454,14 @@ if (redPlayers.length !== requiredSize ||
       renderAdminUsersTable() {
         const tbody = document.getElementById('admin-users-tbody');
         if (!tbody) return;
+        const countEl = document.getElementById('admin-users-count');
+        if (countEl) countEl.textContent = `${this.adminUsersCache.length} ໄອດີ`;
         if (!this.adminUsersCache.length) {
-          tbody.innerHTML = `<tr><td colspan="6" class="py-5 text-center text-slate-400">ບໍ່ມີໄອດີຜູ້ໃຊ້</td></tr>`;
+          tbody.innerHTML = `<tr><td colspan="8" class="py-5 text-center text-slate-400">ບໍ່ມີໄອດີຜູ້ໃຊ້</td></tr>`;
           return;
         }
 
-        tbody.innerHTML = this.adminUsersCache.map(([uKey, uVal]) => {
+        tbody.innerHTML = this.adminUsersCache.map(([uKey, uVal], index) => {
           const safeName = (uVal.username || uKey).replace(/'/g, "\\'");
           const decodedPass = decodePasswordForAdmin(uVal.passwordEncoded);
           const isShown = this.adminPassGuardUnlocked && this.adminRevealedUserKeys.has(uKey);
@@ -6444,10 +6489,17 @@ if (redPlayers.length !== requiredSize ||
             `;
           }
 
+          const isOnline = this.adminPresenceCache?.[uKey]?.state === 'online';
+          const statusHtml = isOnline
+            ? '<span class="inline-flex items-center gap-1.5 text-emerald-400 font-bold"><span class="w-2 h-2 rounded-full bg-emerald-400 animate-pulse"></span>ອອນລາຍ</span>'
+            : '<span class="inline-flex items-center gap-1.5 text-slate-400 font-bold"><span class="w-2 h-2 rounded-full bg-slate-500"></span>ອອບລາຍ</span>';
+
           return `
             <tr class="hover:bg-slate-800/40">
+              <td class="py-3 px-3 text-center font-black text-amber-300">${index + 1}</td>
               <td class="py-3 px-3 font-mono text-xs text-indigo-300">${uVal.userId || uKey}</td>
               <td class="py-3 px-3 font-bold text-white">${uVal.username || uKey}</td>
+              <td class="py-3 px-3">${statusHtml}</td>
               <td class="py-3 px-3">${passCellHtml}</td>
               <td class="py-3 px-3 text-center font-bold text-amber-400">${Number(uVal.coins || 0)}</td>
               <td class="py-3 px-3 text-center text-cyan-300 font-bold">${uVal.clanId || '-'}</td>
@@ -6463,15 +6515,17 @@ if (redPlayers.length !== requiredSize ||
 
       async loadAdminUsers() {
         const tbody = document.getElementById('admin-users-tbody');
-        tbody.innerHTML = `<tr><td colspan="6" class="py-5 text-center text-slate-400">ກຳລັງໂຫຼດ...</td></tr>`;
+        tbody.innerHTML = `<tr><td colspan="8" class="py-5 text-center text-slate-400">ກຳລັງໂຫຼດ...</td></tr>`;
         try {
           const snap = await get(ref(db, 'users'));
           if (!snap.exists()) {
             this.adminUsersCache = [];
+            this.watchAdminPresence();
             this.renderAdminUsersTable();
             return;
           }
           this.adminUsersCache = Object.entries(snap.val());
+          this.watchAdminPresence();
           this.syncAdminPasswordGuardUI();
           this.renderAdminUsersTable();
         } catch (e) {
